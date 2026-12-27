@@ -116,6 +116,17 @@ export class Dirt {
     this.uniforms.dirtMap.value = this.a.texture;
   }
 
+  /** Shows the thing as dirty (1) or clean (0) while `draw` runs. The real dirt stays as it is: b is free between two steps. */
+  pose(amount, draw) {
+    const u = this.start.uniforms.amount, was = u.value;
+    u.value = amount;
+    this.#run(this.start, this.b);
+    this.uniforms.dirtMap.value = this.b.texture;
+    draw();
+    this.uniforms.dirtMap.value = this.a.texture;
+    u.value = was;
+  }
+
   setSettle(part, flags) {
     let changed = false;
     flags.forEach((f, k) => { const v = f ? 255 : 0; if (this.settle[part * 4 + k] !== v) { this.settle[part * 4 + k] = v; changed = true; } });

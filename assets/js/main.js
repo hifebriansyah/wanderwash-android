@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Bits } from './bits.js';
 import { bend, rbox, at } from './build.js';
+import { givePicture, makePicture } from './picture.js';
 import { Dirt } from './dirt.js';
 import { icon } from './icons.js';
 import { PartState, RADIUS, TOOLS } from './rules.js';
@@ -9,19 +10,14 @@ import { THINGS } from './things.js';
 
 const $ = (id) => document.getElementById(id);
 const LOOK = { water: ['droplets', 'Water'], foam: ['soap-dispenser-droplet', 'Foam'], brush: ['brush', 'Brush'], cloth: ['sparkles', 'Cloth'] };
-const LINES = {
-  cat: 'Clean cat, good luck.',
-  scooter: 'Take it slow, or it gets dirty again.',
-  angkot: 'Utang lunas, hati puas.',
-};
 const HINTS = {
   water: 'Drag to spray. The mud comes off first.', foam: 'Now cover it with foam.',
   brush: 'Scrub where the foam is.', cloth: 'Rinse, then dry it until it shines.',
 };
 
 const store = {
-  get(k, or) { try { return JSON.parse(localStorage.getItem(`kinclong.${k}`)) ?? or; } catch { return or; } },
-  set(k, v) { try { localStorage.setItem(`kinclong.${k}`, JSON.stringify(v)); } catch { /* private window: nothing is kept */ } },
+  get(k, or) { try { return JSON.parse(localStorage.getItem(`wanderwash.${k}`)) ?? or; } catch { return or; } },
+  set(k, v) { try { localStorage.setItem(`wanderwash.${k}`, JSON.stringify(v)); } catch { /* private window: nothing is kept */ } },
 };
 const phone = matchMedia('(pointer: coarse)').matches;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -120,7 +116,7 @@ scene.add(jet);
 
 // ---- the thing that is washed ----
 let now, tool = 'water', parts = [], over = false, busyUntil = 0, finishedAt = 0;
-const view = { az: 0.4, el: 0.24, far: 6, zoom: 1, vaz: 0, look: new THREE.Vector3(), pan: 0 };
+const view = { az: 0.4, el: 0.24, far: 6, zoom: 1, vaz: 0, look: new THREE.Vector3(), pan: 0, back: 1 };
 const sound = new Sound(store.get('sound', true));
 const done = new Set(store.get('done', []));
 
@@ -135,7 +131,8 @@ function open(id) {
   const mesh = new THREE.Mesh(thing.geo, dirt.material(thing.map));
   mesh.castShadow = mesh.receiveShadow = true;
   scene.add(mesh);
-  now = { spec, thing, dirt, mesh };
+  const box = thing.geo.boundingBox;
+  now = { spec, thing, dirt, mesh, long: Math.hypot(box.max.x - box.min.x, box.max.z - box.min.z) };
   parts = thing.spots.map((s, i) => new PartState(thing.names[i], s));
   view.az = spec.turn; view.el = 0.24; view.zoom = 1; view.vaz = 0;
   view.look.set(0, spec.look[1], 0);
@@ -157,11 +154,14 @@ function restart(dirty = true) {
 }
 
 function drawThings() {
-  $('things').innerHTML = THINGS.map((t) => `<button data-id="${t.id}" aria-label="${t.name}${done.has(t.id) ? ', clean' : ''}" title="${t.name}" aria-current="${t === now.spec}">${icon(t.icon)}${done.has(t.id) ? `<span class="done">${icon('check')}</span>` : ''}</button>`).join('');
+  $('things').innerHTML = THINGS.map((t) => `<button data-id="${t.id}" aria-current="${t === now.spec}">${icon(t.icon)}<b>${t.name}</b><span>${t.land}</span>${done.has(t.id) ? `<i class="done" role="img" aria-label="clean">${icon('check')}</i>` : ''}</button>`).join('');
+  $('here').innerHTML = `${icon(now.spec.icon)}<span><b>${now.spec.name}</b>${now.spec.land}</span>${icon('chevron-down')}`;
 }
 function drawSound() { $('sound').innerHTML = icon(sound.on ? 'volume-2' : 'volume-x'); $('sound').setAttribute('aria-label', sound.on ? 'Turn sound off' : 'Turn sound on'); }
 $('tools').innerHTML = TOOLS.map((t) => `<button role="radio" data-tool="${t}">${icon(LOOK[t][0])}<span>${LOOK[t][1]}</span></button>`).join('');
-$('again').innerHTML = `${icon('rotate-ccw')}Dirty again`;
+$('again').innerHTML = icon('rotate-ccw');
+$('picture').innerHTML = `${icon('image-down')}Picture`;
+$('close').innerHTML = icon('x');
 $('next').innerHTML = `Next${icon('arrow-right')}`;
 
 let hinted;
@@ -171,13 +171,17 @@ function choose(t) {
   if (hinted !== t && !done.size) { hinted = t; $('hint').textContent = HINTS[t]; }
 }
 $('tools').onclick = (e) => { const b = e.target.closest('button'); if (b) { sound.wake(); choose(b.dataset.tool); } };
-$('things').onclick = (e) => { const b = e.target.closest('button'); if (b && b.dataset.id !== now.spec.id) open(b.dataset.id); };
+$('things').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; $('world').close(); if (b.dataset.id !== now.spec.id) open(b.dataset.id); };
+$('here').onclick = () => { stopWork(); $('world').showModal(); };
+$('close').onclick = () => $('world').close();
+$('world').onclick = (e) => { if (e.target === $('world')) $('world').close(); }; // beside the card
 $('sound').onclick = () => { sound.set(!sound.on); store.set('sound', sound.on); drawSound(); };
 $('again').onclick = () => restart();
+$('picture').onclick = () => givePicture(takePicture(), `wanderwash-${now.spec.id}.jpg`);
 $('next').onclick = () => open(THINGS[(THINGS.indexOf(now.spec) + 1) % THINGS.length].id);
 
 function buzz(ms, strength = 60) {
-  if (window.KinclongShell) window.KinclongShell.buzz(ms, strength);
+  if (window.WanderwashShell) window.WanderwashShell.buzz(ms, strength);
   else if (window.webkit?.messageHandlers?.buzz) window.webkit.messageHandlers.buzz.postMessage(strength / 255);
   else navigator.vibrate?.(ms);
 }
@@ -189,7 +193,9 @@ function finish() {
   done.add(now.spec.id); store.set('done', [...done]);
   drawThings();
   $('hint').textContent = '';
-  $('line').textContent = LINES[now.spec.id];
+  $('shout').textContent = now.spec.shout;
+  $('means').textContent = now.spec.means;
+  $('line').textContent = now.spec.line;
   $('end').hidden = false;
   document.body.classList.add('over');
   sound.fanfare(); buzz(60, 160);
@@ -249,6 +255,24 @@ function turn(dx, dy) {
 }
 function zoom(k) { view.zoom = Math.max(0.45, Math.min(1.35, view.zoom * k)); }
 
+/** Draws the thing twice, very dirty and clean, for the picture. The screen does not show it: it is put back in the same moment. */
+function takePicture() {
+  const W = 1080, H = 620, hidden = [bits.mesh, jet, ...Object.values(hand)], was = hidden.map((o) => o.visible), u = now.dirt.uniforms, shine = u.dirtShine.value, wet = ground.wet.value;
+  hidden.forEach((o) => { o.visible = false; });
+  u.dirtShine.value = 0; ground.wet.value = 0;
+  renderer.setPixelRatio(1); renderer.setSize(W, H, false);
+  camera.clearViewOffset(); camera.aspect = W / H;
+  const el = 0.2;
+  camera.position.set(Math.sin(now.spec.turn) * Math.cos(el), Math.sin(el), Math.cos(now.spec.turn) * Math.cos(el)).multiplyScalar(now.spec.far * 1.02).add(view.look);
+  camera.lookAt(view.look); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+  const shots = makePicture(W, H, now.spec, (dirty) => { now.dirt.pose(dirty ? 1 : 0, () => renderer.render(scene, camera)); return renderer.domElement; });
+  hidden.forEach((o, i) => { o.visible = was[i]; });
+  u.dirtShine.value = shine; ground.wet.value = wet;
+  size();
+  frame(0.001, performance.now());
+  return shots;
+}
+
 function size() {
   renderer.setPixelRatio(sharp);
   renderer.setSize(innerWidth, innerHeight, false);
@@ -289,7 +313,11 @@ function frame(dt, t) {
   // Camera
   if (mode !== 'turn' && mode !== 'two') { view.az += view.vaz; view.vaz *= Math.exp(-5 * dt); }
   if (over && !mode && !calm) view.az += dt * 0.35;
-  const tall = innerWidth / innerHeight, far = now.spec.far * Math.max(1, 0.73 / tall) * view.zoom, lift = over ? -0.42 : -0.1;
+  const tall = innerWidth / innerHeight, near = now.spec.far * Math.max(1, 0.73 / tall);
+  // At the end it turns by itself: far enough away to see all of it, also on a narrow phone.
+  const all = over ? Math.max(1, now.long / (0.58 * tall) / near) : 1;
+  view.back += (all - view.back) * Math.min(1, dt * 2);
+  const far = near * view.back * view.zoom, lift = over ? -0.42 : -0.1;
   view.pan += (lift - view.pan) * Math.min(1, dt * 3);
   camera.position.set(Math.sin(view.az) * Math.cos(view.el), Math.sin(view.el), Math.cos(view.az) * Math.cos(view.el)).multiplyScalar(far).add(view.look);
   camera.position.y = Math.max(0.12, camera.position.y);
@@ -399,11 +427,11 @@ renderer.setAnimationLoop((t) => {
   frame(Math.min(0.05, Math.max(0.001, real)), t);
 });
 
-// For tests: ?test gives window.kinclong, which can wash everything with one tool.
+// For tests: ?test gives window.wanderwash, which can wash everything with one tool.
 if (new URLSearchParams(location.search).has('test')) {
-  window.kinclong = {
+  window.wanderwash = {
     parts: () => parts.map((p) => ({ name: p.name, spots: p.spots.length, clean: p.clean, left: p.left })),
-    view, choose, info: () => ({ sharp, triangles: now.thing.geo.index.count / 3, over, draws: renderer.info.render }),
+    view, choose, open, takePicture, info: () => ({ sharp, triangles: now.thing.geo.index.count / 3, over, draws: renderer.info.render }),
     wash(t, only = () => true) {
       for (const p of [...parts]) for (const s of p.spots) if (!over && only(s.p, p)) {
         const a = new THREE.Vector3(...s.p), n = new THREE.Vector3(...s.n);

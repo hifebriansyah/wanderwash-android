@@ -113,9 +113,14 @@ export class Builder {
     const g = canvas.getContext('2d');
     g.fillStyle = '#fff'; g.fillRect(0, T - 16, 16, 16); // the plain colour of everything that is not a sticker
     let y = 12;
+    const drawn = new Map(); // the same drawing used twice has one place on the sheet
     for (const l of this.labels) {
       const W = Math.min(S - 16, 900), H = Math.round((W * l.h) / l.w), scale = Math.min(1, 260 / H), w = Math.round(W * scale), h = Math.round(H * scale);
-      g.save(); g.translate(8, y); g.beginPath(); g.rect(0, 0, w, h); g.clip(); l.draw(g, w, h); g.restore();
+      const old = drawn.get(l.draw), top = old ?? y;
+      if (old === undefined) {
+        g.save(); g.translate(8, y); g.beginPath(); g.rect(0, 0, w, h); g.clip(); l.draw(g, w, h); g.restore();
+        drawn.set(l.draw, y); y += h + 6;
+      }
       const geo = new THREE.PlaneGeometry(l.w, l.h, 16, 6), p = geo.attributes.position, nor = geo.attributes.normal;
       const right = V().crossVectors(l.dir, V(0, 1, 0)).normalize(), up = V().crossVectors(right, l.dir), votes = {}, o = V();
       let last = l.from.clone().addScaledVector(l.dir, 0.5), lastN = l.dir.clone().negate();
@@ -130,8 +135,7 @@ export class Builder {
         nor.setXYZ(i, lastN.x, lastN.y, lastN.z);
       }
       const part = Number(Object.entries(votes).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0);
-      this.parts[part].pieces.push({ geo, color: '#fff', rough: 0.4, metal: 0, sheet: [8 / S, 1 - (y + h) / T, w / S, h / T] });
-      y += h + 6;
+      this.parts[part].pieces.push({ geo, color: '#fff', rough: 0.4, metal: 0, sheet: [8 / S, 1 - (top + h) / T, w / S, h / T] });
     }
     if (y > T - 20) throw new Error('the stickers do not fit on their sheet');
     const map = new THREE.CanvasTexture(canvas);

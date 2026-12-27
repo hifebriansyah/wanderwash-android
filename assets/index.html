@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Kinclong</title>
+<title>Wanderwash: wash the world</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="description" content="A calm washing game. Take something very dirty and wash it until it shines.">
+<meta name="description" content="A calm washing game around the world. Take something very dirty from another country and wash it until it shines.">
 <meta name="theme-color" content="#bfe6ea">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="styles.css">
@@ -14,7 +14,7 @@
 <canvas id="stage" aria-label="The thing you are washing"></canvas>
 
 <header>
-  <nav id="things" aria-label="What to wash"></nav>
+  <button id="here" aria-haspopup="dialog"></button>
   <button id="sound" class="round"></button>
 </header>
 <div id="bar" role="progressbar" aria-label="How clean it is" aria-valuemin="0" aria-valuemax="100"><i></i></div>
@@ -22,13 +22,22 @@
 <p id="hint" aria-live="polite"></p>
 
 <div id="end" hidden>
-  <h1>Kinclong!</h1>
+  <h1 id="shout"></h1>
+  <p id="means"></p>
   <p id="line"></p>
   <div>
-    <button id="again"></button>
+    <button id="again" class="small" aria-label="Dirty again" title="Dirty again"></button>
+    <button id="picture"></button>
     <button id="next" class="main"></button>
   </div>
 </div>
+
+<dialog id="world" aria-labelledby="world-name">
+  <h2 id="world-name">Wanderwash</h2>
+  <p>Wash the world, one thing at a time.</p>
+  <div id="things"></div>
+  <button id="close" class="round" aria-label="Close"></button>
+</dialog>
 
 <footer id="tools" role="radiogroup" aria-label="Tools"></footer>
 
