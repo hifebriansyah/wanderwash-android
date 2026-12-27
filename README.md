@@ -13,4 +13,4 @@ Build and install (Android SDK and Java, no Gradle):
 
 The key is `~/.android/kinclong-debug.keystore`. Keep it: an update needs the same key.
 
-Tested in the emulator (Android 15): starts, washes, turns. Not tested on a real phone yet: speed, buzz, sound.
+Tested in the emulator (Android 15): starts, washes, turns. On a Redmi Note 14 (Android 16) it starts in about 5 seconds and runs smoothly. Not tested yet: buzz, sound.

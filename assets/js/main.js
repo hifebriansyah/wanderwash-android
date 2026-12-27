@@ -201,13 +201,11 @@ const ray = new THREE.Raycaster(), stage = $('stage'), fingers = new Map();
 let mode = null, aim = new THREE.Vector2(), hit = null, last = null, speed = 0;
 
 function find(x, y) {
+  if (!now) return null; // still being built
   aim.set((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2);
   ray.setFromCamera(aim, camera);
-  const h = ray.intersectObjects(now.thing.pickers, false)[0];
-  if (!h) return null;
-  const n = h.normal.clone();
-  if (n.dot(ray.ray.direction) > 0) n.negate();
-  return { p: h.point, n };
+  const h = now.thing.rays.hit(ray.ray.origin, ray.ray.direction);
+  return h && { p: h.point, n: h.normal };
 }
 function stopWork() { mode = mode === 'wash' ? null : mode; hit = last = null; speed = 0; }
 
@@ -390,16 +388,16 @@ function show(washing, t, dt) {
 }
 
 let before = 0, slow = 0, seen = 0;
+size();
+drawSound();
+await new Promise((go) => { requestAnimationFrame(() => setTimeout(go)); setTimeout(go, 300); }); // show the sky and the buttons first
+open(new URLSearchParams(location.search).get('thing') ?? store.get('last', 'cat'));
 renderer.setAnimationLoop((t) => {
   const real = (t - before) / 1000; before = t;
   // Too slow for this phone? Then fewer pixels.
   if (real < 0.2) { slow += real; if (++seen === 50) { if (slow / seen > 0.024 && sharp > 0.9) { sharp = Math.max(0.9, sharp * 0.8); size(); } slow = seen = 0; } }
   frame(Math.min(0.05, Math.max(0.001, real)), t);
 });
-
-size();
-drawSound();
-open(new URLSearchParams(location.search).get('thing') ?? store.get('last', 'cat'));
 
 // For tests: ?test gives window.kinclong, which can wash everything with one tool.
 if (new URLSearchParams(location.search).has('test')) {

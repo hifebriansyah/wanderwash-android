@@ -1,6 +1,7 @@
 // Shapes made in code, and how they are laid out flat on the dirt picture (the atlas).
 // Every piece keeps its own natural flat layout; each face group becomes one rectangle ("chart") that nothing else uses.
 import * as THREE from 'three';
+import { Rays } from './rays.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -73,13 +74,8 @@ export class Builder {
   }
 
   build() {
-    const pickers = this.parts.map((part, i) => part.pieces.map(({ geo }) => {
-      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
-      m.userData.part = i;
-      m.updateMatrixWorld();
-      return m;
-    }));
-    const map = this.#stickers(pickers);
+    const rays = new Rays(this.parts.map((part) => part.pieces.map(({ geo }) => geo))); // before the stickers: they lie on top
+    const map = this.#stickers(rays);
     const charts = [];
     this.parts.forEach((part, pi) => part.pieces.forEach((piece) => charts.push(...chartsOf(piece, pi))));
     pack(charts);
@@ -108,30 +104,27 @@ export class Builder {
     for (const [k, a] of Object.entries(out)) geo.setAttribute(k, new THREE.Float32BufferAttribute(a, { uv: 2, dirtUv: 2 }[k] ?? 3));
     geo.setIndex(index);
     geo.computeBoundingBox();
-    const flat = pickers.flat();
-    return { geo, map, pickers: flat, names: this.parts.map((p) => p.name), spots: this.parts.map((p, i) => spotsOf(p, i, flat)) };
+    return { geo, map, rays, names: this.parts.map((p) => p.name), spots: this.parts.map((p, i) => spotsOf(p, i, rays)) };
   }
 
-  #stickers(pickers) {
+  #stickers(rays) {
     const S = 1024, T = 2048, canvas = document.createElement('canvas');
     canvas.width = S; canvas.height = T;
     const g = canvas.getContext('2d');
     g.fillStyle = '#fff'; g.fillRect(0, T - 16, 16, 16); // the plain colour of everything that is not a sticker
-    const ray = new THREE.Raycaster();
     let y = 12;
     for (const l of this.labels) {
       const W = Math.min(S - 16, 900), H = Math.round((W * l.h) / l.w), scale = Math.min(1, 260 / H), w = Math.round(W * scale), h = Math.round(H * scale);
       g.save(); g.translate(8, y); g.beginPath(); g.rect(0, 0, w, h); g.clip(); l.draw(g, w, h); g.restore();
       const geo = new THREE.PlaneGeometry(l.w, l.h, 16, 6), p = geo.attributes.position, nor = geo.attributes.normal;
-      const right = V().crossVectors(l.dir, V(0, 1, 0)).normalize(), up = V().crossVectors(right, l.dir), targets = pickers.slice(0, l.upTo).flat(), votes = {}, o = V();
+      const right = V().crossVectors(l.dir, V(0, 1, 0)).normalize(), up = V().crossVectors(right, l.dir), votes = {}, o = V();
       let last = l.from.clone().addScaledVector(l.dir, 0.5), lastN = l.dir.clone().negate();
       for (let i = 0; i < p.count; i++) {
         o.copy(l.from).addScaledVector(right, p.getX(i)).addScaledVector(up, p.getY(i));
-        ray.set(o, l.dir);
-        const hit = ray.intersectObjects(targets, false)[0];
+        const hit = rays.hit(o, l.dir, Infinity, l.upTo);
         if (hit) {
-          last = hit.point; lastN = hit.normal.clone(); if (lastN.dot(l.dir) > 0) lastN.negate();
-          votes[hit.object.userData.part] = (votes[hit.object.userData.part] ?? 0) + 1;
+          last = hit.point; lastN = hit.normal;
+          votes[hit.part] = (votes[hit.part] ?? 0) + 1;
         } else last = o.clone().addScaledVector(l.dir, last.clone().sub(o).dot(l.dir));
         p.setXYZ(i, last.x + lastN.x * 0.006, last.y + lastN.y * 0.006, last.z + lastN.z * 0.006);
         nor.setXYZ(i, lastN.x, lastN.y, lastN.z);
@@ -192,7 +185,7 @@ function pack(charts) {
 }
 
 /** Spots spread evenly over a part, without the ones nobody can reach (inside other parts, or on the underside). */
-function spotsOf(part, index, pickers, want = 70) {
+function spotsOf(part, index, rays, want = 70) {
   const tris = [], a = V(), b = V(), c = V();
   let total = 0, seed = 7 + index * 131;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
@@ -204,7 +197,7 @@ function spotsOf(part, index, pickers, want = 70) {
       tris.push({ P, N, i: [ix[i], ix[i + 1], ix[i + 2]], sum: total });
     }
   }
-  const out = [], ray = new THREE.Raycaster(), p = V(), n = V(), t = V();
+  const out = [], p = V(), n = V(), t = V();
   for (let tries = 0; tries < want * 4 && out.length < want; tries++) {
     const x = rnd() * total;
     let lo = 0, hi = tris.length - 1;
@@ -219,9 +212,7 @@ function spotsOf(part, index, pickers, want = 70) {
     // Free view in at least one of a few directions?
     const free = [[0, 0], [0.7, 0], [-0.7, 0]].some(([side]) => {
       t.copy(n).add(V(n.z * side, 0.25, -n.x * side)).normalize();
-      ray.set(p.clone().addScaledVector(n, 0.012), t);
-      ray.far = 3;
-      return !ray.intersectObjects(pickers, false).length;
+      return !rays.hit(p.clone().addScaledVector(n, 0.012), t, 3);
     });
     if (free) out.push({ p: p.toArray(), n: n.toArray() });
   }
